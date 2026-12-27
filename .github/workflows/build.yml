@@ -85,10 +85,10 @@ jobs:
               if t_bbox:
                   t_img = t_img.crop(t_bbox)
 
-              t_fitted = ImageOps.contain(t_img, (360, 112), Image.Resampling.LANCZOS)
-              t_canvas = Image.new("RGBA", (360, 112), (0, 0, 0, 0))
-              tx = (360 - t_fitted.width) // 2
-              ty = (112 - t_fitted.height) // 2
+              t_fitted = ImageOps.contain(t_img, (520, 168), Image.Resampling.LANCZOS)
+              t_canvas = Image.new("RGBA", (520, 168), (0, 0, 0, 0))
+              tx = (520 - t_fitted.width) // 2
+              ty = (168 - t_fitted.height) // 2
               t_canvas.paste(t_fitted, (tx, ty), t_fitted)
               t_canvas.save(os.path.join(drawable_dir, "ic_vid_title.png"))
           EOF
