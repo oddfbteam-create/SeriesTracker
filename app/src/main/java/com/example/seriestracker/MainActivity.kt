@@ -23,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
@@ -110,6 +111,9 @@ class MainActivity : ComponentActivity() {
                     context.startActivity(intent)
                 }
 
+                val watchedColor = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+                val unwatchedColor = MaterialTheme.colorScheme.onSurfaceVariant
+
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -157,6 +161,17 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 items(entries, key = { it.key }) { item ->
                                     val isWatched = item.key in watchedSet
+                                    val movieIconTint = if (isWatched) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                    val textColor = if (!item.isDirectory && isWatched) {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -175,6 +190,7 @@ class MainActivity : ComponentActivity() {
                                             Icon(
                                                 imageVector = Icons.Outlined.Folder,
                                                 contentDescription = "תיקייה",
+                                                tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(24.dp)
                                             )
                                             Spacer(modifier = Modifier.width(12.dp))
@@ -186,18 +202,21 @@ class MainActivity : ComponentActivity() {
                                                     } else {
                                                         Icons.Outlined.RadioButtonUnchecked
                                                     },
-                                                    contentDescription = if (isWatched) "נצפה" else "לא נצפה"
+                                                    contentDescription = if (isWatched) "נצפה" else "לא נצפה",
+                                                    tint = if (isWatched) watchedColor else unwatchedColor
                                                 )
                                             }
                                             Icon(
                                                 imageVector = Icons.Outlined.Movie,
                                                 contentDescription = "פרק",
+                                                tint = movieIconTint,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                             Spacer(modifier = Modifier.width(10.dp))
                                         }
                                         Text(
                                             text = item.name,
+                                            color = textColor,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
