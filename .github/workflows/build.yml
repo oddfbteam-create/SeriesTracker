@@ -61,4 +61,27 @@ jobs:
               if os.path.isdir(anydpi):
                   shutil.rmtree(anydpi)
 
-          folder_src = "app
+          folder_src = "app/folder_source.png"
+          if os.path.exists(folder_src):
+              f_img = Image.open(folder_src).convert("RGBA")
+              f_bbox = f_img.getbbox()
+              if f_bbox:
+                  f_img = f_img.crop(f_bbox)
+
+              drawable_dir = "app/src/main/res/drawable"
+              os.makedirs(drawable_dir, exist_ok=True)
+              f_fitted = ImageOps.contain(f_img, (256, 256), Image.Resampling.LANCZOS)
+              f_canvas = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+              fx = (256 - f_fitted.width) // 2
+              fy = (256 - f_fitted.height) // 2
+              f_canvas.paste(f_fitted, (fx, fy), f_fitted)
+              f_canvas.save(os.path.join(drawable_dir, "ic_folder_vid.png"))
+          EOF
+      - run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          gradle wrapper --gradle-version 8.7 --no-daemon
+          ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: series-tracker-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
