@@ -1,18 +1,23 @@
 package com.example.seriestracker
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.util.LruCache
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -21,12 +26,19 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class MediaEntry(
     val name: String,
@@ -35,28 +47,64 @@ data class MediaEntry(
     val key: String
 )
 
+private object ThumbCache {
+    private val maxKb = ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).toInt().coerceAtLeast(1024)
+    val cache = object : LruCache<String, Bitmap>(maxKb) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
+}
+
 class MainActivity : ComponentActivity() {
+
+    private companion object {
+        const val STATE_CURRENT_URI = "state_current_uri"
+        const val STATE_BACK_STACK = "state_back_stack"
+    }
+
+    private var currentUriState by mutableStateOf<Uri?>(null)
+    private val backStackState = mutableStateListOf<Uri>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val prefs = getSharedPreferences("watched_prefs", MODE_PRIVATE)
         val savedRoot = prefs.getString("root_uri", null)?.let { Uri.parse(it) }
 
+        if (savedInstanceState != null) {
+            val restoredCurrent = savedInstanceState.getString(STATE_CURRENT_URI)?.let { Uri.parse(it) }
+            currentUriState = restoredCurrent ?: savedRoot
+
+            backStackState.clear()
+            val restoredStack = savedInstanceState.getStringArrayList(STATE_BACK_STACK).orEmpty()
+            restoredStack.mapTo(backStackState) { Uri.parse(it) }
+        } else {
+            currentUriState = savedRoot
+        }
+
         setContent {
             val isDark = isSystemInDarkTheme()
             val colorScheme = if (isDark) darkColorScheme() else lightColorScheme()
 
             MaterialTheme(colorScheme = colorScheme) {
-                var currentUri by remember { mutableStateOf(savedRoot) }
-                val backStack = remember { mutableStateListOf<Uri>() }
-                var watchedSet by remember {
-                    mutableStateOf(prefs.getStringSet("watched_keys", emptySet())?.toSet() ?: emptySet())
+                var currentUri by remember { mutableStateOf(currentUriState) }
+                val backStack = backStackState
+                var watchedList by rememberSaveable {
+                    mutableStateOf(
+                        prefs.getStringSet("watched_keys", emptySet())?.toList().orEmpty()
+                    )
                 }
+                val watchedSet = remember(watchedList) { watchedList.toSet() }
                 val context = LocalContext.current
+
+                LaunchedEffect(currentUri) {
+                    currentUriState = currentUri
+                }
 
                 val goBack = {
                     if (backStack.isNotEmpty()) {
-                        currentUri = backStack.removeAt(backStack.lastIndex)
+                        val prev = backStack.removeAt(backStack.lastIndex)
+                        currentUri = prev
+                        currentUriState = prev
                     }
                 }
 
@@ -76,20 +124,19 @@ class MainActivity : ComponentActivity() {
                         prefs.edit().putString("root_uri", uri.toString()).apply()
                         backStack.clear()
                         currentUri = uri
+                        currentUriState = uri
                     }
                 }
 
                 val entries = remember(currentUri) {
-                    (context as? ComponentActivity)?.let { activity ->
-                        loadEntries(activity, currentUri)
-                    } ?: emptyList()
+                    loadEntries(this@MainActivity, currentUri)
                 }
 
                 fun toggleWatched(key: String) {
-                    val updated = watchedSet.toMutableSet().apply {
+                    val updated = watchedList.toMutableSet().apply {
                         if (contains(key)) remove(key) else add(key)
                     }
-                    watchedSet = updated
+                    watchedList = updated.toList()
                     prefs.edit().putStringSet("watched_keys", updated).apply()
                 }
 
@@ -161,11 +208,6 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 items(entries, key = { it.key }) { item ->
                                     val isWatched = item.key in watchedSet
-                                    val movieIconTint = if (isWatched) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
                                     val textColor = if (!item.isDirectory && isWatched) {
                                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                     } else {
@@ -179,11 +221,12 @@ class MainActivity : ComponentActivity() {
                                                 if (item.isDirectory) {
                                                     currentUri?.let { backStack.add(it) }
                                                     currentUri = item.uri
+                                                    currentUriState = item.uri
                                                 } else {
                                                     openInMx(item)
                                                 }
                                             }
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (item.isDirectory) {
@@ -206,13 +249,16 @@ class MainActivity : ComponentActivity() {
                                                     tint = if (isWatched) watchedColor else unwatchedColor
                                                 )
                                             }
-                                            Icon(
-                                                imageVector = Icons.Outlined.Movie,
-                                                contentDescription = "פרק",
-                                                tint = movieIconTint,
-                                                modifier = Modifier.size(20.dp)
+                                            VideoThumb(
+                                                uri = item.uri,
+                                                cacheKey = item.key,
+                                                isWatched = isWatched,
+                                                modifier = Modifier
+                                                    .width(68.dp)
+                                                    .height(40.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
                                             )
-                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Spacer(modifier = Modifier.width(12.dp))
                                         }
                                         Text(
                                             text = item.name,
@@ -227,6 +273,77 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        currentUriState?.let { outState.putString(STATE_CURRENT_URI, it.toString()) }
+        outState.putStringArrayList(
+            STATE_BACK_STACK,
+            ArrayList(backStackState.map { it.toString() })
+        )
+    }
+}
+
+@Composable
+private fun VideoThumb(
+    uri: Uri,
+    cacheKey: String,
+    isWatched: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val cached = remember(cacheKey) { ThumbCache.cache.get(cacheKey) }
+    val thumb by produceState<Bitmap?>(initialValue = cached, key1 = cacheKey) {
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        val decoded = withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                retriever.getFrameAtTime(5_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.frameAtTime
+            } catch (_: Throwable) {
+                null
+            } finally {
+                try {
+                    retriever.release()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        if (decoded != null) {
+            ThumbCache.cache.put(cacheKey, decoded)
+            value = decoded
+        }
+    }
+
+    val mediaAlpha = if (isWatched) 0.45f else 1f
+    if (thumb != null) {
+        Image(
+            bitmap = thumb!!.asImageBitmap(),
+            contentDescription = "תצוגה מקדימה של פרק",
+            contentScale = ContentScale.Crop,
+            modifier = modifier.alpha(mediaAlpha)
+        )
+    } else {
+        Box(
+            modifier = modifier.alpha(if (isWatched) 0.55f else 1f),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Movie,
+                contentDescription = "פרק",
+                tint = if (isWatched) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
