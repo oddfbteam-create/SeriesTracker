@@ -16,7 +16,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Generate launcher and folder icons
+      - name: Generate launcher, folder, and title icons
         run: |
           python3 -m pip install --quiet pillow || true
           python3 - <<'EOF'
@@ -61,6 +61,9 @@ jobs:
               if os.path.isdir(anydpi):
                   shutil.rmtree(anydpi)
 
+          drawable_dir = "app/src/main/res/drawable"
+          os.makedirs(drawable_dir, exist_ok=True)
+
           folder_src = "app/folder_source.png"
           if os.path.exists(folder_src):
               f_img = Image.open(folder_src).convert("RGBA")
@@ -68,14 +71,26 @@ jobs:
               if f_bbox:
                   f_img = f_img.crop(f_bbox)
 
-              drawable_dir = "app/src/main/res/drawable"
-              os.makedirs(drawable_dir, exist_ok=True)
               f_fitted = ImageOps.contain(f_img, (256, 256), Image.Resampling.LANCZOS)
               f_canvas = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
               fx = (256 - f_fitted.width) // 2
               fy = (256 - f_fitted.height) // 2
               f_canvas.paste(f_fitted, (fx, fy), f_fitted)
               f_canvas.save(os.path.join(drawable_dir, "ic_folder_vid.png"))
+
+          title_src = "app/vid_title_source.png"
+          if os.path.exists(title_src):
+              t_img = Image.open(title_src).convert("RGBA")
+              t_bbox = t_img.getbbox()
+              if t_bbox:
+                  t_img = t_img.crop(t_bbox)
+
+              t_fitted = ImageOps.contain(t_img, (240, 64), Image.Resampling.LANCZOS)
+              t_canvas = Image.new("RGBA", (240, 64), (0, 0, 0, 0))
+              tx = (240 - t_fitted.width) // 2
+              ty = (64 - t_fitted.height) // 2
+              t_canvas.paste(t_fitted, (tx, ty), t_fitted)
+              t_canvas.save(os.path.join(drawable_dir, "ic_vid_title.png"))
           EOF
       - run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
