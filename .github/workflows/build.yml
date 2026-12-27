@@ -18,13 +18,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Generate launcher icons from icon_source.png
         run: |
+          python3 -m pip install --quiet pillow || true
           python3 - <<'EOF'
-          from PIL import Image
+          from PIL import Image, ImageOps
           import os, shutil
 
           src_path = "app/icon_source.png"
           if os.path.exists(src_path):
               src = Image.open(src_path).convert("RGBA")
+              px_data = src.getdata()
+              cleaned = []
+              for r, g, b, a in px_data:
+                  if a > 0 and r >= 242 and g >= 242 and b >= 242:
+                      cleaned.append((r, g, b, 0))
+                  else:
+                      cleaned.append((r, g, b, a))
+              src.putdata(cleaned)
+
+              bbox = src.getbbox()
+              if bbox:
+                  src = src.crop(bbox)
+
               sizes = {
                   "mipmap-mdpi": 48,
                   "mipmap-hdpi": 72,
@@ -35,9 +49,13 @@ jobs:
               for folder, px in sizes.items():
                   out_dir = os.path.join("app/src/main/res", folder)
                   os.makedirs(out_dir, exist_ok=True)
-                  resized = src.resize((px, px), Image.Resampling.LANCZOS)
-                  resized.save(os.path.join(out_dir, "ic_launcher.png"))
-                  resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
+                  bg = Image.new("RGBA", (px, px), (17, 22, 34, 255))
+                  fitted = ImageOps.contain(src, (int(px * 0.9), int(px * 0.9)), Image.Resampling.LANCZOS)
+                  x = (px - fitted.width) // 2
+                  y = (px - fitted.height) // 2
+                  bg.paste(fitted, (x, y), fitted)
+                  bg.save(os.path.join(out_dir, "ic_launcher.png"))
+                  bg.save(os.path.join(out_dir, "ic_launcher_round.png"))
 
               anydpi = "app/src/main/res/mipmap-anydpi-v26"
               if os.path.isdir(anydpi):
