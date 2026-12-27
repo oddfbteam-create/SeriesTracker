@@ -16,6 +16,33 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Generate launcher icons from icon_source.png
+        run: |
+          python3 - <<'EOF'
+          from PIL import Image
+          import os, shutil
+
+          src_path = "app/icon_source.png"
+          if os.path.exists(src_path):
+              src = Image.open(src_path).convert("RGBA")
+              sizes = {
+                  "mipmap-mdpi": 48,
+                  "mipmap-hdpi": 72,
+                  "mipmap-xhdpi": 96,
+                  "mipmap-xxhdpi": 144,
+                  "mipmap-xxxhdpi": 192,
+              }
+              for folder, px in sizes.items():
+                  out_dir = os.path.join("app/src/main/res", folder)
+                  os.makedirs(out_dir, exist_ok=True)
+                  resized = src.resize((px, px), Image.Resampling.LANCZOS)
+                  resized.save(os.path.join(out_dir, "ic_launcher.png"))
+                  resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
+
+              anydpi = "app/src/main/res/mipmap-anydpi-v26"
+              if os.path.isdir(anydpi):
+                  shutil.rmtree(anydpi)
+          EOF
       - run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
           gradle wrapper --gradle-version 8.7 --no-daemon
