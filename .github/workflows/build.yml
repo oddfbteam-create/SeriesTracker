@@ -16,7 +16,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Generate launcher icons from icon_source.png
+      - name: Generate launcher and folder icons
         run: |
           python3 -m pip install --quiet pillow || true
           python3 - <<'EOF'
@@ -60,12 +60,5 @@ jobs:
               anydpi = "app/src/main/res/mipmap-anydpi-v26"
               if os.path.isdir(anydpi):
                   shutil.rmtree(anydpi)
-          EOF
-      - run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-          gradle wrapper --gradle-version 8.7 --no-daemon
-          ./gradlew assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: series-tracker-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+
+          folder_src = "app
