@@ -189,8 +189,8 @@ class MainActivity : ComponentActivity() {
                                         contentDescription = "Vid",
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
-                                            .height(44.dp)
-                                            .widthIn(min = 96.dp, max = 160.dp)
+                                            .height(56.dp)
+                                            .widthIn(min = 120.dp, max = 220.dp)
                                     )
                                 }
                                 OutlinedButton(
