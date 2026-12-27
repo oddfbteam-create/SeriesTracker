@@ -58,8 +58,11 @@ class MainActivity : ComponentActivity() {
             }
 
             val entries = remember(currentUri) {
-                loadEntries(context, currentUri)
-            }
+    (context as? ComponentActivity)?.let { activity ->
+        loadEntries(activity, currentUri)
+    } ?: emptyList()
+}
+
 
             fun toggleWatched(key: String) {
                 val updated = watchedSet.toMutableSet().apply {
