@@ -282,8 +282,10 @@ class MainActivity : ComponentActivity() {
                                     .fillMaxSize()
                                     .padding(padding)
                             ) {
-                                if (lastEpisodeUri != null && lastEpisodeName != null) {
-                                    val resumeUri = remember(lastEpisodeUri) { Uri.parse(lastEpisodeUri) }
+                                val lastEpUriStr = lastEpisodeUri
+                                val lastEpNameStr = lastEpisodeName
+                                if (lastEpUriStr != null && lastEpNameStr != null) {
+                                    val resumeUri = remember(lastEpUriStr) { Uri.parse(lastEpUriStr) }
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -313,9 +315,9 @@ class MainActivity : ComponentActivity() {
                                                     color = lastAccent
                                                 )
                                                 val subtitle = if (!lastSeriesName.isNullOrBlank()) {
-                                                    "$lastSeriesName • $lastEpisodeName"
+                                                    "$lastSeriesName • $lastEpNameStr"
                                                 } else {
-                                                    lastEpisodeName.orEmpty()
+                                                    lastEpNameStr
                                                 }
                                                 Text(
                                                     text = subtitle,
@@ -328,16 +330,21 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
+                                val lastEpKey = lastEpisodeKey
+
                                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                    items(entries, key = { it.key }) { item ->
-                                        val isWatched = item.key in watchedSet
-                                        val isLastEpisode = !item.isDirectory && item.key == lastEpisodeKey
-                                        val isLastSeries = item.isDirectory && (
-                                            item.key == lastSeriesKey ||
-                                                (!lastEpisodeKey.isNullOrBlank() && lastEpisodeKey!!.startsWith("file_${item.uri}_"))
+                                    items(
+                                        items = entries,
+                                        key = { entry -> entry.key }
+                                    ) { entry ->
+                                        val isWatched = entry.key in watchedSet
+                                        val isLastEpisode = !entry.isDirectory && entry.key == lastEpKey
+                                        val isLastSeries = entry.isDirectory && (
+                                            entry.key == lastSeriesKey ||
+                                                (!lastEpKey.isNullOrBlank() && lastEpKey.startsWith("file_${entry.uri}_"))
                                             )
 
-                                        val textColor = if (!item.isDirectory && isWatched) {
+                                        val textColor = if (!entry.isDirectory && isWatched) {
                                             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                         } else {
                                             MaterialTheme.colorScheme.onSurface
@@ -361,5 +368,4 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             )
                                             .clickable {
-                                                if (item.isDirectory) {
-                                                    currentUri?.let { back
+                                                if (entry.isDirectory)
