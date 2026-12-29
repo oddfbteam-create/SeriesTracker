@@ -26,13 +26,11 @@ jobs:
           src_path = "app/icon_source.png"
           if os.path.exists(src_path):
               src = Image.open(src_path).convert("RGBA")
-              px_data = src.getdata()
-              cleaned = []
-              for r, g, b, a in px_data:
-                  if a > 0 and r >= 242 and g >= 242 and b >= 242:
-                      cleaned.append((r, g, b, 0))
-                  else:
-                      cleaned.append((r, g, b, a))
+              pixels = list(src.getdata())
+              cleaned = [
+                  (r, g, b, 0) if (a > 0 and r >= 242 and g >= 242 and b >= 242) else (r, g, b, a)
+                  for (r, g, b, a) in pixels
+              ]
               src.putdata(cleaned)
 
               bbox = src.getbbox()
