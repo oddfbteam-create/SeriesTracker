@@ -368,4 +368,237 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             )
                                             .clickable {
-                                                if (entry.isDirectory)
+                                                if (entry.isDirectory) {
+                                                    currentUri?.let { backStack.add(it) }
+                                                    currentUri = entry.uri
+                                                    currentUriState = entry.uri
+                                                } else {
+                                                    openInMx(entry)
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+
+                                        Row(
+                                            modifier = rowModifier,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (entry.isDirectory) {
+                                                Image(
+                                                    painter = painterResource(id = R.drawable.ic_folder_vid),
+                                                    contentDescription = "תיקייה",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.size(32.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                            } else {
+                                                IconButton(onClick = { toggleWatched(entry.key) }) {
+                                                    Icon(
+                                                        imageVector = if (isWatched) {
+                                                            Icons.Outlined.CheckCircle
+                                                        } else {
+                                                            Icons.Outlined.RadioButtonUnchecked
+                                                        },
+                                                        contentDescription = if (isWatched) "נצפה" else "לא נצפה",
+                                                        tint = if (isWatched) watchedCheckColor else unwatchedColor
+                                                    )
+                                                }
+                                                VideoThumb(
+                                                    uri = entry.uri,
+                                                    cacheKey = entry.key,
+                                                    isWatched = isWatched,
+                                                    modifier = Modifier
+                                                        .width(68.dp)
+                                                        .height(40.dp)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                )
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                            }
+
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    if (isLastSeries) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(7.dp)
+                                                                .clip(CircleShape)
+                                                                .background(lastAccent)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                    }
+                                                    Text(
+                                                        text = entry.name,
+                                                        color = textColor,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+
+                                            if (isLastEpisode || isLastSeries) {
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = lastAccent.copy(alpha = 0.16f)
+                                                ) {
+                                                    Text(
+                                                        text = "אחרון",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = lastAccent,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        HorizontalDivider()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        currentUriState?.let { outState.putString(STATE_CURRENT_URI, it.toString()) }
+        outState.putStringArrayList(
+            STATE_BACK_STACK,
+            ArrayList(backStackState.map { it.toString() })
+        )
+    }
+}
+
+private fun isInterestingFrame(bitmap: Bitmap): Boolean {
+    val sampleW = 16
+    val sampleH = 9
+    val scaled = Bitmap.createScaledBitmap(bitmap, sampleW, sampleH, false)
+    val pixels = IntArray(sampleW * sampleH)
+    scaled.getPixels(pixels, 0, sampleW, 0, 0, sampleW, sampleH)
+    if (scaled !== bitmap) scaled.recycle()
+
+    var sumLuma = 0.0
+    var sumSq = 0.0
+    for (p in pixels) {
+        val r = (p ushr 16) and 0xFF
+        val g = (p ushr 8) and 0xFF
+        val b = p and 0xFF
+        val luma = 0.299 * r + 0.587 * g + 0.114 * b
+        sumLuma += luma
+        sumSq += luma * luma
+    }
+    val n = pixels.size.toDouble()
+    val mean = sumLuma / n
+    val variance = (sumSq / n) - (mean * mean)
+    return mean > 18.0 && variance > 140.0
+}
+
+@Composable
+private fun VideoThumb(
+    uri: Uri,
+    cacheKey: String,
+    isWatched: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val cached = remember(cacheKey) { ThumbCache.cache.get(cacheKey) }
+    val thumb by produceState<Bitmap?>(initialValue = cached, key1 = cacheKey) {
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        val decoded = withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L
+
+                val candidatesUs = if (durationMs > 15_000L) {
+                    val dUs = durationMs * 1000L
+                    listOf(
+                        (dUs * 0.14).toLong(),
+                        (dUs * 0.26).toLong(),
+                        (dUs * 0.42).toLong(),
+                        (dUs * 0.58).toLong()
+                    )
+                } else {
+                    listOf(18_000_000L, 45_000_000L, 90_000_000L, 5_000_000L)
+                }
+
+                var fallback: Bitmap? = null
+                var chosen: Bitmap? = null
+                for (tUs in candidatesUs) {
+                    val frame = retriever.getFrameAtTime(tUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: continue
+                    if (fallback == null) fallback = frame
+                    if (isInterestingFrame(frame)) {
+                        chosen = frame
+                        break
+                    }
+                }
+                chosen ?: fallback ?: retriever.frameAtTime
+            } catch (_: Throwable) {
+                null
+            } finally {
+                try {
+                    retriever.release()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        if (decoded != null) {
+            ThumbCache.cache.put(cacheKey, decoded)
+            value = decoded
+        }
+    }
+
+    val mediaAlpha = if (isWatched) 0.45f else 1f
+    if (thumb != null) {
+        Image(
+            bitmap = thumb!!.asImageBitmap(),
+            contentDescription = "תצוגה מקדימה של פרק",
+            contentScale = ContentScale.Crop,
+            modifier = modifier.alpha(mediaAlpha)
+        )
+    } else {
+        Box(
+            modifier = modifier.alpha(if (isWatched) 0.55f else 1f),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Movie,
+                contentDescription = "פרק",
+                tint = if (isWatched) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+private fun loadEntries(context: ComponentActivity, treeUri: Uri?): List<MediaEntry> {
+    if (treeUri == null) return emptyList()
+    val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
+    val videoExts = setOf("mp4", "mkv", "avi", "mov", "m4v", "webm")
+
+    return root.listFiles()
+        .filter { file ->
+            val name = file.name ?: return@filter false
+            if (file.isDirectory) true
+            else {
+                val ext = name.substringAfterLast('.', "").lowercase()
+                ext in videoExts
+            }
+        }
+        .map { file ->
+            val name = file.name ?: "unknown"
+            val key = buildEntryKey(treeUri, name, file.isDirectory, file.length())
+            MediaEntry(name = name, uri = file.uri, isDirectory = file.isDirectory, key = key)
+        }
+        .sortedWith(compareBy<MediaEntry> { !it.isDirectory }.thenBy { it.name.lowercase() })
+}
